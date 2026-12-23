@@ -35,12 +35,14 @@ jobs:
 
       - uses: docker/setup-buildx-action@v3
 
-      # The smart-ci build image, built from the smart-ci Dockerfile on main.
+      # The smart-ci build image. Pinned to the last commit before the apt
+      # version pins: Ubuntu removed the pinned wget version, so the newer
+      # Dockerfile does not build without a cache.
       # Later: pull a published image, pinned by digest.
       - name: Build image
         uses: docker/build-push-action@v6
         with:
-          context: https://github.com/DseaKu/smart-ci.git#main
+          context: https://github.com/DseaKu/smart-ci.git#7a69a090710e8d5bb12366a86a051fcc219ef331
           tags: smart-ci-build
           load: true
           cache-from: type=gha
