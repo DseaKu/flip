@@ -1,0 +1,12 @@
+# The flip workspace: smart-ci is the build backbone.
+# import: true takes the Zephyr version and the modules from smart-ci/west.yml.
+manifest:
+  self:
+    path: flip
+
+  projects:
+    - name: smart-ci
+      url: "https://github.com/DseaKu/smart-ci"
+      # main during development; pin a tag or a commit SHA for a release
+      revision: main
+      import: true

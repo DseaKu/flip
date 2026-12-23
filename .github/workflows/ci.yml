@@ -1,0 +1,79 @@
+name: ci
+
+# TEMPORARY pipeline. Replace it with the reusable smart-ci workflow
+# (`uses: DseaKu/smart-ci/.github/workflows/...`) when smart-ci has one.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: esp32c3
+            board: esp32c3_supermini
+          - target: native_sim
+            board: native_sim/native/64
+    steps:
+      # The repo goes to <workspace>/flip, the west workspace is its parent
+      - uses: actions/checkout@v4
+        with:
+          path: flip
+
+      - uses: docker/setup-buildx-action@v3
+
+      # The smart-ci build image, built from the smart-ci Dockerfile on main.
+      # Later: pull a published image, pinned by digest.
+      - name: Build image
+        uses: docker/build-push-action@v6
+        with:
+          context: https://github.com/DseaKu/smart-ci.git#main
+          tags: smart-ci-build
+          load: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: West init and update
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
+            -v "${GITHUB_WORKSPACE}:/ws" -w /ws smart-ci-build \
+            sh -c 'west init -l flip && west update --narrow -o=--depth=1'
+
+      - name: Build ${{ matrix.target }}
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
+            -e SOURCE_DATE_EPOCH="$(git -C flip log -1 --format=%ct)" \
+            -v "${GITHUB_WORKSPACE}:/ws" -w /ws smart-ci-build \
+            west build -p always -b "${{ matrix.board }}" \
+            -d "flip/build/${{ matrix.target }}" flip -- \
+            -DAPP_BUILD_VERSION="$(git -C flip describe --always --dirty --abbrev=12)"
+
+      - name: Smoke test
+        if: matrix.target == 'native_sim'
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" \
+            -v "${GITHUB_WORKSPACE}:/ws" -w /ws smart-ci-build \
+            flip/build/native_sim/zephyr/zephyr.exe -stop_at=5 -no-rt | tee console.log
+          grep -q "flip v.* booting" console.log
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware-${{ matrix.target }}
+          path: |
+            flip/build/${{ matrix.target }}/zephyr/zephyr.bin
+            flip/build/${{ matrix.target }}/zephyr/zephyr.exe
+            flip/build/${{ matrix.target }}/zephyr/zephyr.elf
+          if-no-files-found: warn
